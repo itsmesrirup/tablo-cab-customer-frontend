@@ -1,0 +1,309 @@
+import React, { useState, useEffect } from 'react';
+import { Container, Paper, Typography, TextField, Button, Box, CircularProgress, ToggleButton, ToggleButtonGroup, Card, Autocomplete, Grid } from '@mui/material';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'react-hot-toast';
+import DatePicker from "react-datepicker";
+import "react-datepicker/dist/react-datepicker.css";
+import LocalTaxiIcon from '@mui/icons-material/LocalTaxi';
+import LocationOnIcon from '@mui/icons-material/LocationOn';
+
+export default function BookingPage() {
+    const { t } = useTranslation(); // ✅ HOOKED UP TRANSLATIONS
+    const { companySlug } = useParams();
+    const navigate = useNavigate();
+
+    const [company, setCompany] = useState(null);
+    const [services, setServices] = useState([]);
+    const [selectedService, setSelectedService] = useState(null);
+    const [isLoading, setIsLoading] = useState(true);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+
+    // Form State
+    const [customerDetails, setCustomerDetails] = useState({ name: '', email: '', phone: '' });
+    const [pickupAddress, setPickupAddress] = useState('');
+    const [pickupCoords, setPickupCoords] = useState({ lat: 48.5734, lon: 7.7521 });
+    const [dropoffAddress, setDropoffAddress] = useState('');
+    const [dropoffCoords, setDropoffCoords] = useState({ lat: 48.5846, lon: 7.7507 });
+    
+    // Address Autocomplete Options
+    const [pickupOptions, setPickupOptions] = useState([]);
+    const [dropoffOptions, setDropoffOptions] = useState([]);
+    const [isFetchingPickup, setIsFetchingPickup] = useState(false);
+    const [isFetchingDropoff, setIsFetchingDropoff] = useState(false);
+
+    const [bookingType, setBookingType] = useState('asap');
+    const [scheduledTime, setScheduledTime] = useState(null);
+
+    const estimatedDistanceKm = 5.2; // Mock distance for MVP calculation
+
+    const [calculatedDistance, setCalculatedDistance] = useState(5.2);
+
+    useEffect(() => {
+        const fetchFleetData = async () => {
+            try {
+                const compRes = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/public/companies/by-slug/${companySlug}`);
+                if (!compRes.ok) throw new Error("Company not found");
+                const compData = await compRes.json();
+                setCompany(compData);
+
+                const servRes = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/services/company/${compData.id}`);
+                const servData = await servRes.json();
+                setServices(servData);
+                if (servData.length > 0) setSelectedService(servData[0]);
+
+            } catch (err) {
+                toast.error(t('failedToLoad'));
+            } finally {
+                setIsLoading(false);
+            }
+        };
+        fetchFleetData();
+    }, [companySlug, t]);
+
+    // ✅ FRENCH GOVERNMENT ADDRESS API AUTOCOMPLETE (Handles addresses AND places like airports)
+    useEffect(() => {
+        if (!pickupAddress || pickupAddress.trim().length < 4 || !/[a-zA-ZÀ-ÿ]/.test(pickupAddress)) { setPickupOptions([]); return; }
+        const timeout = setTimeout(async () => {
+            setIsFetchingPickup(true);
+            try {
+                const res = await fetch(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(pickupAddress)}&limit=5`);
+                const data = await res.json();
+                if (data?.features) {
+                    setPickupOptions(data.features.map(f => ({
+                        label: f.properties.label,
+                        lat: f.geometry.coordinates[1],
+                        lon: f.geometry.coordinates[0]
+                    })));
+                }
+            } catch (e) { console.error(e); } finally { setIsFetchingPickup(false); }
+        }, 300);
+        return () => clearTimeout(timeout);
+    }, [pickupAddress]);
+
+    useEffect(() => {
+        if (!dropoffAddress || dropoffAddress.length < 3) { setDropoffOptions([]); return; }
+        const timeout = setTimeout(async () => {
+            setIsFetchingDropoff(true);
+            try {
+                const res = await fetch(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(dropoffAddress)}&limit=5`);
+                const data = await res.json();
+                if (data?.features) {
+                    setDropoffOptions(data.features.map(f => ({
+                        label: f.properties.label,
+                        lat: f.geometry.coordinates[1],
+                        lon: f.geometry.coordinates[0]
+                    })));
+                }
+            } catch (e) { console.error(e); } finally { setIsFetchingDropoff(false); }
+        }, 300);
+        return () => clearTimeout(timeout);
+    }, [dropoffAddress]);
+
+    // Fetch real driving distance whenever pickup or dropoff coordinates change
+    useEffect(() => {
+        const fetchDistance = async () => {
+            if (!pickupCoords || !dropoffCoords) return;
+            try {
+                // Free public OSRM routing endpoint
+                const url = `https://router.project-osrm.org/route/v1/driving/${pickupCoords.lon},${pickupCoords.lat};${dropoffCoords.lon},${dropoffCoords.lat}?overview=false`;
+                const res = await fetch(url);
+                const data = await res.json();
+                if (data.routes && data.routes.length > 0) {
+                    const distanceMeters = data.routes[0].distance; // distance in meters
+                    const distanceKm = distanceMeters / 1000;
+                    setCalculatedDistance(Math.round(distanceMeters / 1000));
+                }
+            } catch (e) {
+                console.error("Routing calculation failed, using fallback", e);
+            }
+        };
+        fetchDistance();
+    }, [pickupCoords, dropoffCoords]);
+
+    const handleInputChange = (e) => {
+        setCustomerDetails({ ...customerDetails, [e.target.name]: e.target.value });
+    };
+
+    const calculateFare = (service) => {
+        if (!service) return 0;
+        return service.baseFare + (calculatedDistance * service.pricePerKm);
+    };
+
+    const getMinAllowedDate = () => new Date(new Date().getTime() + 15 * 60000);
+
+    const handleBookRide = async (e) => {
+        e.preventDefault();
+        if (!pickupAddress || !dropoffAddress) return toast.error(t('fillAddresses'));
+        if (!selectedService) return toast.error(t('selectVehicleError'));
+        if (bookingType === 'scheduled' && !scheduledTime) return toast.error(t('pickupTimeRequired'));
+
+        // Phone number validation check
+        const phoneRegex = /^[0-9+\s()-]{8,20}$/;
+        if (!phoneRegex.test(customerDetails.phone)) {
+            return toast.error("Please enter a valid phone number.");
+        }
+
+        setIsSubmitting(true);
+        try {
+            let finalScheduledTime = null;
+            if (bookingType === 'scheduled' && scheduledTime) {
+                const offsetMs = scheduledTime.getTimezoneOffset() * 60 * 1000;
+                finalScheduledTime = new Date(scheduledTime.getTime() - offsetMs).toISOString();
+            }
+
+            const payload = {
+                companyId: company.id,
+                vehicleServiceId: selectedService.id,
+                customerName: customerDetails.name,
+                customerEmail: customerDetails.email,
+                customerPhone: customerDetails.phone,
+                pickupAddress: typeof pickupAddress === 'string' ? pickupAddress : pickupAddress.label,
+                pickupLat: pickupCoords.lat,
+                pickupLon: pickupCoords.lon,
+                dropoffAddress: typeof dropoffAddress === 'string' ? dropoffAddress : dropoffAddress.label,
+                dropoffLat: dropoffCoords.lat,
+                dropoffLon: dropoffCoords.lon,
+                estimatedDistanceKm: calculatedDistance,
+                scheduledPickupTime: finalScheduledTime
+            };
+
+            const res = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/rides`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!res.ok) throw new Error("Failed to book ride.");
+            const booking = await res.json();
+
+            toast.success(t('rideBookedSuccess'));
+            navigate(`/track-ride/${booking.id}`);
+
+        } catch (err) {
+            toast.error(err.message);
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    if (isLoading) return <Box sx={{ display: 'flex', justifyContent: 'center', mt: 10 }}><CircularProgress /></Box>;
+
+    return (
+        <Container maxWidth="sm" sx={{ mt: 4, mb: 10 }}>
+            <Paper elevation={4} sx={{ p: { xs: 3, md: 4 }, borderRadius: 3 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 3 }}>
+                    <LocalTaxiIcon color="primary" fontSize="large" />
+                    <Typography variant="h4" fontWeight="bold">{t('bookATaxi')}</Typography>
+                </Box>
+
+                <Box component="form" onSubmit={handleBookRide}>
+                    <Typography variant="h6" gutterBottom>{t('passengerDetails')}</Typography>
+                    <TextField label={t('fullName')} name="name" value={customerDetails.name} onChange={handleInputChange} required fullWidth margin="normal" />
+                    <TextField label={t('email')} name="email" type="email" value={customerDetails.email} onChange={handleInputChange} required fullWidth margin="normal" />
+                    <TextField 
+                        label={t('phoneNumber')} name="phone" type="tel" value={customerDetails.phone} onChange={handleInputChange} 
+                        required fullWidth margin="normal" placeholder="06 12 34 56 78" 
+                    />
+
+                    <Typography variant="h6" sx={{ mt: 3, mb: 1 }}>{t('route')}</Typography>
+                    
+                    {/* Pickup Autocomplete */}
+                    <Autocomplete
+                        freeSolo
+                        options={pickupOptions}
+                        getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
+                        value={pickupAddress}
+                        onChange={(event, newValue) => {
+                            if (typeof newValue === 'object' && newValue !== null) {
+                                setPickupAddress(newValue.label);
+                                setPickupCoords({ lat: newValue.lat, lon: newValue.lon });
+                            } else {
+                                setPickupAddress(newValue || '');
+                            }
+                        }}
+                        onInputChange={(event, newInputValue) => setPickupAddress(newInputValue)}
+                        renderInput={(params) => (
+                            <TextField {...params} label={t('pickupAddress')} required fullWidth margin="normal" placeholder="Ex: Gare Centrale, Strasbourg" />
+                        )}
+                    />
+
+                    {/* Dropoff Autocomplete */}
+                    <Autocomplete
+                        freeSolo
+                        options={dropoffOptions}
+                        getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
+                        value={dropoffAddress}
+                        onChange={(event, newValue) => {
+                            if (typeof newValue === 'object' && newValue !== null) {
+                                setDropoffAddress(newValue.label);
+                                setDropoffCoords({ lat: newValue.lat, lon: newValue.lon });
+                            } else {
+                                setDropoffAddress(newValue || '');
+                            }
+                        }}
+                        onInputChange={(event, newInputValue) => setDropoffAddress(newInputValue)}
+                        renderInput={(params) => (
+                            <TextField {...params} label={t('dropoffAddress')} required fullWidth margin="normal" placeholder="Ex: Aeroport de Strasbourg" />
+                        )}
+                    />
+
+                    <Typography variant="h6" sx={{ mt: 3, mb: 2 }}>{t('selectVehicle')}</Typography>
+                    <Grid container spacing={2}>
+                        {services.map(service => {
+                            const isSelected = selectedService?.id === service.id;
+                            const fare = calculateFare(service);
+                            return (
+                                <Grid item="true" xs={12} sm={6} key={service.id}>
+                                    <Card 
+                                        variant="outlined" onClick={() => setSelectedService(service)}
+                                        sx={{ cursor: 'pointer', p: 2, borderColor: isSelected ? 'primary.main' : 'divider', borderWidth: isSelected ? 2 : 1, bgcolor: isSelected ? 'action.selected' : 'background.paper' }}
+                                    >
+                                        <Typography variant="subtitle1" fontWeight="bold">{service.name}</Typography>
+                                        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{service.description}</Typography>
+                                        {company.showPricing && (
+                                            <Typography variant="h6" color="primary.main">€{fare.toFixed(2)}</Typography>
+                                        )}
+                                    </Card>
+                                </Grid>
+                            );
+                        })}
+                    </Grid>
+
+                    <Typography variant="h6" sx={{ mt: 3, mb: 1 }}>{t('pickupTime')}</Typography>
+                    <ToggleButtonGroup value={bookingType} exclusive onChange={(e, val) => val && setBookingType(val)} fullWidth sx={{ mb: 2 }}>
+                        <ToggleButton value="asap">{t('asap')}</ToggleButton>
+                        <ToggleButton value="scheduled">{t('scheduled')}</ToggleButton>
+                    </ToggleButtonGroup>
+
+                    {bookingType === 'scheduled' && (
+                        <Box sx={{ mb: 3, '& .react-datepicker-wrapper': { width: '100%' } }}>
+                            <DatePicker
+                                selected={scheduledTime}
+                                onChange={(date) => setScheduledTime(date)}
+                                showTimeSelect
+                                timeFormat="HH:mm"
+                                timeIntervals={15}
+                                dateFormat="MMMM d, yyyy h:mm aa"
+                                placeholderText={t('scheduledPickupTime')}
+                                minDate={new Date()}
+                                minTime={
+                                    // If the selected date is TODAY, block past hours. If it's a future date, allow from 00:00.
+                                    scheduledTime && new Date(scheduledTime).toDateString() === new Date().toDateString()
+                                        ? new Date() 
+                                        : new Date(new Date().setHours(0, 0, 0, 0))
+                                }
+                                maxTime={new Date(new Date().setHours(23, 45, 0, 0))}
+                                customInput={<TextField fullWidth label={t('scheduledPickupTime')} />}
+                            />
+                        </Box>
+                    )}
+
+                    <Button type="submit" variant="contained" color="primary" size="large" fullWidth disabled={isSubmitting} sx={{ mt: 3, py: 1.5, fontSize: '1.1rem', fontWeight: 'bold' }}>
+                        {isSubmitting ? <CircularProgress size={24} color="inherit" /> : (company.showPricing ? `${t('bookRide')} (€${calculateFare(selectedService).toFixed(2)})` : t('bookRide'))}
+                    </Button>
+                </Box>
+            </Paper>
+        </Container>
+    );
+}
