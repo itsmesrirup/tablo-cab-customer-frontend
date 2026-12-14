@@ -19,6 +19,8 @@
   "driverAssigned": "Chauffeur assigné",
   "driverEnRoute": "Chauffeur en route",
   "tripInProgress": "Course en cours",
+  "stepReceived": "Demande reçue",
+  "stepConfirmed": "Réservation confirmée",
   "completed": "Terminée",
   "pickup": "Départ",
   "dropoff": "Arrivée",

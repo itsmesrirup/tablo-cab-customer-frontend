@@ -19,6 +19,8 @@
   "driverAssigned": "Driver Assigned",
   "driverEnRoute": "Driver En Route",
   "tripInProgress": "Trip in Progress",
+  "stepReceived": "Request Received",
+  "stepConfirmed": "Booking Confirmed",
   "completed": "Completed",
   "pickup": "Pickup",
   "dropoff": "Dropoff",

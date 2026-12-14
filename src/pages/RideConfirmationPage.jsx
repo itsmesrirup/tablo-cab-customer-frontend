@@ -38,21 +38,20 @@ export default function RideConfirmationPage() {
     const getStepIndex = (status) => {
         switch (status) {
             case 'PENDING_ASSIGNMENT': return 0;
-            case 'ACCEPTED_BY_DRIVER': return 1;
-            case 'EN_ROUTE_TO_PICKUP': return 2;
-            case 'TRIP_IN_PROGRESS': return 3;
-            case 'COMPLETED': return 4;
+            case 'CONFIRMED': 
+            case 'ACCEPTED_BY_DRIVER':
+            case 'EN_ROUTE_TO_PICKUP':
+            case 'TRIP_IN_PROGRESS': return 1; // All active/confirmed states map to step 1
+            case 'COMPLETED': return 2;
             default: return 0;
         }
     };
 
     // ✅ TRANSLATED STEP LABELS
     const steps = [
-        t('searchingForDriver'), 
-        t('driverAssigned'), 
-        t('driverEnRoute'), 
-        t('tripInProgress'), 
-        t('completed')
+        t('stepReceived', 'Request Received'), 
+        t('stepConfirmed', 'Booking Confirmed'), 
+        t('completed', 'Completed')
     ];
     
     const activeStep = getStepIndex(ride.status);

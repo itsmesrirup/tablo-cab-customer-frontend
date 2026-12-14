@@ -19,6 +19,8 @@
   "driverAssigned": "Fahrer zugewiesen",
   "driverEnRoute": "Fahrer unterwegs",
   "tripInProgress": "Fahrt läuft",
+  "stepReceived": "Anfrage erhalten",
+  "stepConfirmed": "Buchung bestätigt",
   "completed": "Abgeschlossen",
   "pickup": "Abholung",
   "dropoff": "Ziel",
