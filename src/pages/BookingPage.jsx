@@ -271,7 +271,20 @@ export default function BookingPage() {
                     </Grid>
 
                     <Typography variant="h6" sx={{ mt: 3, mb: 1 }}>{t('pickupTime')}</Typography>
-                    <ToggleButtonGroup value={bookingType} exclusive onChange={(e, val) => val && setBookingType(val)} fullWidth sx={{ mb: 2 }}>
+                    <ToggleButtonGroup
+                        value={bookingType}
+                        exclusive
+                        onChange={(e, val) => { 
+                            if (val) {
+                                setBookingType(val);
+                                if (val === 'scheduled' && !scheduledTime) {
+                                    setScheduledTime(new Date(new Date().getTime() + 15 * 60000)); // ✅ Initialize immediately!
+                                }
+                            } 
+                        }}
+                        fullWidth
+                        sx={{ mb: 2 }}
+                    >
                         <ToggleButton value="asap">{t('asap')}</ToggleButton>
                         <ToggleButton value="scheduled">{t('scheduled')}</ToggleButton>
                     </ToggleButtonGroup>
@@ -288,12 +301,17 @@ export default function BookingPage() {
                                 placeholderText={t('scheduledPickupTime')}
                                 minDate={new Date()}
                                 minTime={
-                                    // If the selected date is TODAY, block past hours. If it's a future date, allow from 00:00.
-                                    scheduledTime && new Date(scheduledTime).toDateString() === new Date().toDateString()
-                                        ? new Date() 
+                                    (!scheduledTime || new Date(scheduledTime).toDateString() === new Date().toDateString())
+                                        ? new Date(new Date().getTime() + 15 * 60000)
                                         : new Date(new Date().setHours(0, 0, 0, 0))
                                 }
                                 maxTime={new Date(new Date().setHours(23, 45, 0, 0))}
+                                filterTime={(time) => {
+                                    if (!scheduledTime || new Date(scheduledTime).toDateString() === new Date().toDateString()) {
+                                        return new Date(time) > new Date();
+                                    }
+                                    return true;
+                                }}
                                 customInput={<TextField fullWidth label={t('scheduledPickupTime')} />}
                             />
                         </Box>
