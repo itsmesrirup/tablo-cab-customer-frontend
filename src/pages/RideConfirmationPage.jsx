@@ -56,6 +56,8 @@ export default function RideConfirmationPage() {
     
     const activeStep = getStepIndex(ride.status);
 
+    const backLink = ride.companySlug ? `/book/${ride.companySlug}` : '/';
+
     return (
         <Container maxWidth="sm" sx={{ textAlign: 'center', py: { xs: 4, md: 8 } }}>
             <Paper elevation={4} sx={{ p: { xs: 3, md: 5 }, borderRadius: 4 }}>
@@ -98,8 +100,8 @@ export default function RideConfirmationPage() {
                     {t('total')}: €{ride.totalPrice?.toFixed(2)}
                 </Typography>
 
-                <Button component={RouterLink} to="/" variant="outlined" size="large" fullWidth sx={{ borderRadius: 50, py: 1.5, fontWeight: 'bold' }}>
-                    {t('backToHome')}
+                <Button component={RouterLink} to={backLink} variant="outlined" size="large" fullWidth sx={{ borderRadius: 50, py: 1.5, fontWeight: 'bold' }}>
+                    {t('bookAnotherRide')}
                 </Button>
             </Paper>
         </Container>

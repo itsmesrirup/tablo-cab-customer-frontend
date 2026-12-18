@@ -30,5 +30,7 @@
   "failedToLoad": "Échec du chargement des données.",
   "rideBookedSuccess": "Course réservée avec succès !",
   "fillAddresses": "Veuillez fournir les adresses de départ et d'arrivée.",
-  "selectVehicleError": "Veuillez sélectionner un type de véhicule."
+  "selectVehicleError": "Veuillez sélectionner un type de véhicule.",
+  "popularDestinations": "Destinations Populaires",
+  "bookAnotherRide": "Réserver une autre course"
 }

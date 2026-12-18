@@ -30,5 +30,7 @@
   "failedToLoad": "Fehler beim Laden der Buchungsdaten.",
   "rideBookedSuccess": "Fahrt erfolgreich gebucht!",
   "fillAddresses": "Bitte geben Sie Abhol- und Zieladresse an.",
-  "selectVehicleError": "Bitte wählen Sie einen Fahrzeugtyp aus."
+  "selectVehicleError": "Bitte wählen Sie einen Fahrzeugtyp aus.",
+  "popularDestinations": "Beliebte Reiseziele",
+  "bookAnotherRide": "Weitere Fahrt buchen"
 }

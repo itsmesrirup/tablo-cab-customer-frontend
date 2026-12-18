@@ -30,5 +30,7 @@
   "failedToLoad": "Failed to load booking data.",
   "rideBookedSuccess": "Ride booked successfully!",
   "fillAddresses": "Please provide both pickup and dropoff addresses.",
-  "selectVehicleError": "Please select a vehicle type."
+  "selectVehicleError": "Please select a vehicle type.",
+  "popularDestinations": "Popular Destinations",
+  "bookAnotherRide": "Book Another Ride"
 }

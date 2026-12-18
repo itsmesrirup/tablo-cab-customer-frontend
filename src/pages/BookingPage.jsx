@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Container, Paper, Typography, TextField, Button, Box, CircularProgress, ToggleButton, ToggleButtonGroup, Card, Autocomplete, Grid } from '@mui/material';
+import { Container, Paper, Typography, TextField, Button, Box, CircularProgress, ToggleButton, ToggleButtonGroup, Card, Autocomplete, Grid, Chip } from '@mui/material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-hot-toast';
@@ -38,6 +38,7 @@ export default function BookingPage() {
     const estimatedDistanceKm = 5.2; // Mock distance for MVP calculation
 
     const [calculatedDistance, setCalculatedDistance] = useState(5.2);
+    const [popularDestinations, setPopularDestinations] = useState([]);
 
     useEffect(() => {
         const fetchFleetData = async () => {
@@ -120,6 +121,15 @@ export default function BookingPage() {
         };
         fetchDistance();
     }, [pickupCoords, dropoffCoords]);
+
+    useEffect(() => {
+        if (company && company.id) {
+            fetch(`${import.meta.env.VITE_API_BASE_URL}/api/public/companies/${company.id}/destinations`)
+                .then(res => res.json())
+                .then(data => setPopularDestinations(data))
+                .catch(console.error);
+        }
+    }, [company]);
 
     const handleInputChange = (e) => {
         setCustomerDetails({ ...customerDetails, [e.target.name]: e.target.value });
@@ -247,6 +257,71 @@ export default function BookingPage() {
                             <TextField {...params} label={t('dropoffAddress')} required fullWidth margin="normal" placeholder="Ex: Aeroport de Strasbourg" />
                         )}
                     />
+
+                    {/* SCROLLABLE THUMBNAIL DESTINATIONS CAROUSEL */}
+                    {popularDestinations.length > 0 && (
+                        <Box sx={{ mb: 3 }}>
+                            <Typography variant="subtitle2" gutterBottom color="text.secondary" fontWeight="bold">
+                                ⚡ {t('popularDestinations')}
+                            </Typography>
+                            
+                            <Box sx={{ 
+                                display: 'flex', 
+                                gap: 2, 
+                                overflowX: 'auto', 
+                                pb: 1.5, 
+                                pt: 0.5,
+                                '&::-webkit-scrollbar': { height: '6px' },
+                                '&::-webkit-scrollbar-thumb': { backgroundColor: 'rgba(0,0,0,0.1)', borderRadius: '3px' } 
+                            }}>
+                                {popularDestinations.map((dest) => {
+                                    const isSelected = dropoffAddress === dest.address;
+                                    return (
+                                        <Box 
+                                            key={dest.id}
+                                            onClick={() => {
+                                                setDropoffAddress(dest.address);
+                                                setDropoffCoords({ lat: dest.lat, lon: dest.lon });
+                                                toast.success(`Destination: ${dest.name}`);
+                                            }}
+                                            sx={{ 
+                                                minWidth: '130px',
+                                                maxWidth: '130px',
+                                                height: '110px',
+                                                borderRadius: 3,
+                                                overflow: 'hidden',
+                                                position: 'relative',
+                                                cursor: 'pointer',
+                                                flexShrink: 0,
+                                                boxShadow: isSelected ? '0 0 0 3px #1976d2' : '0 4px 12px rgba(0,0,0,0.08)',
+                                                transition: 'all 0.2s ease-in-out',
+                                                '&:hover': { transform: 'translateY(-3px)', boxShadow: '0 6px 16px rgba(0,0,0,0.15)' }
+                                            }}
+                                        >
+                                            {/* Background Image with Fallback */}
+                                            <Box 
+                                                component="img" 
+                                                src={dest.imageUrl || "https://images.unsplash.com/photo-1519501025264-65ba15a82390?w=400&q=80"} 
+                                                alt={dest.name} 
+                                                sx={{ width: '100%', height: '100%', objectFit: 'cover' }} 
+                                            />
+                                            
+                                            {/* Dark Gradient Overlay for Text Readability */}
+                                            <Box sx={{ 
+                                                position: 'absolute', inset: 0, 
+                                                background: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.2) 60%, transparent 100%)',
+                                                display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', p: 1.5
+                                            }}>
+                                                <Typography variant="caption" sx={{ color: 'white', fontWeight: 'bold', lineHeight: 1.2, display: '-webkit-box', overflow: 'hidden', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2 }}>
+                                                    {dest.iconEmoji || '📍'} {dest.name}
+                                                </Typography>
+                                            </Box>
+                                        </Box>
+                                    );
+                                })}
+                            </Box>
+                        </Box>
+                    )}
 
                     <Typography variant="h6" sx={{ mt: 3, mb: 2 }}>{t('selectVehicle')}</Typography>
                     <Grid container spacing={2}>
