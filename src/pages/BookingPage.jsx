@@ -64,11 +64,20 @@ export default function BookingPage() {
 
     // ✅ FRENCH GOVERNMENT ADDRESS API AUTOCOMPLETE (Handles addresses AND places like airports)
     useEffect(() => {
-        if (!pickupAddress || pickupAddress.trim().length < 4 || !/[a-zA-ZÀ-ÿ]/.test(pickupAddress)) { setPickupOptions([]); return; }
+        const query = pickupAddress ? pickupAddress.trim() : '';
+        // Check length < 3 OR if query contains no letters at all (e.g. just numbers like "35")
+        if (query.length < 3 || !/[a-zA-ZÀ-ÿ]/.test(query)) {
+            setPickupOptions([]);
+            return;
+        }
+
         const timeout = setTimeout(async () => {
             setIsFetchingPickup(true);
             try {
-                const res = await fetch(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(pickupAddress)}&limit=5`);
+                const url = `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(query)}&lat=48.5734&lon=7.7521&limit=5`;
+                const res = await fetch(url);
+                if (!res.ok) { setPickupOptions([]); return; }
+
                 const data = await res.json();
                 if (data?.features) {
                     setPickupOptions(data.features.map(f => ({
@@ -77,17 +86,31 @@ export default function BookingPage() {
                         lon: f.geometry.coordinates[0]
                     })));
                 }
-            } catch (e) { console.error(e); } finally { setIsFetchingPickup(false); }
-        }, 300);
+            } catch (e) {
+                setPickupOptions([]);
+            } finally {
+                setIsFetchingPickup(false);
+            }
+        }, 350);
+
         return () => clearTimeout(timeout);
     }, [pickupAddress]);
 
+    // ✅ DROPOFF ADDRESS AUTOCOMPLETE (Length check, letters regex, & POI Geo-biasing)
     useEffect(() => {
-        if (!dropoffAddress || dropoffAddress.length < 3) { setDropoffOptions([]); return; }
+        const query = dropoffAddress ? dropoffAddress.trim() : '';
+        if (query.length < 3 || !/[a-zA-ZÀ-ÿ]/.test(query)) {
+            setDropoffOptions([]);
+            return;
+        }
+
         const timeout = setTimeout(async () => {
             setIsFetchingDropoff(true);
             try {
-                const res = await fetch(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(dropoffAddress)}&limit=5`);
+                const url = `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(query)}&lat=48.5734&lon=7.7521&limit=5`;
+                const res = await fetch(url);
+                if (!res.ok) { setDropoffOptions([]); return; }
+
                 const data = await res.json();
                 if (data?.features) {
                     setDropoffOptions(data.features.map(f => ({
@@ -96,8 +119,13 @@ export default function BookingPage() {
                         lon: f.geometry.coordinates[0]
                     })));
                 }
-            } catch (e) { console.error(e); } finally { setIsFetchingDropoff(false); }
-        }, 300);
+            } catch (e) {
+                setDropoffOptions([]);
+            } finally {
+                setIsFetchingDropoff(false);
+            }
+        }, 350);
+
         return () => clearTimeout(timeout);
     }, [dropoffAddress]);
 
