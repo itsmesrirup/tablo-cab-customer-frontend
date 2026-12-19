@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Container, Paper, Typography, TextField, Button, Box, CircularProgress, ToggleButton, ToggleButtonGroup, Card, Autocomplete, Grid, Chip } from '@mui/material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -40,6 +40,9 @@ export default function BookingPage() {
     const [calculatedDistance, setCalculatedDistance] = useState(5.2);
     const [popularDestinations, setPopularDestinations] = useState([]);
 
+    const pickupInputRef = useRef(null);
+    const dropoffInputRef = useRef(null);
+
     useEffect(() => {
         const fetchFleetData = async () => {
             try {
@@ -62,10 +65,9 @@ export default function BookingPage() {
         fetchFleetData();
     }, [companySlug, t]);
 
-    // ✅ FRENCH GOVERNMENT ADDRESS API AUTOCOMPLETE (Handles addresses AND places like airports)
+    // --- PICKUP AUTOCOMPLETE & GEOCODING ---
     useEffect(() => {
         const query = pickupAddress ? pickupAddress.trim() : '';
-        // Check length < 3 OR if query contains no letters at all (e.g. just numbers like "35")
         if (query.length < 3 || !/[a-zA-ZÀ-ÿ]/.test(query)) {
             setPickupOptions([]);
             return;
@@ -74,17 +76,16 @@ export default function BookingPage() {
         const timeout = setTimeout(async () => {
             setIsFetchingPickup(true);
             try {
-                const url = `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(query)}&lat=48.5734&lon=7.7521&limit=5`;
-                const res = await fetch(url);
-                if (!res.ok) { setPickupOptions([]); return; }
-
+                const res = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/maps/autocomplete?query=${encodeURIComponent(query)}`);
                 const data = await res.json();
-                if (data?.features) {
-                    setPickupOptions(data.features.map(f => ({
-                        label: f.properties.label,
-                        lat: f.geometry.coordinates[1],
-                        lon: f.geometry.coordinates[0]
+                console.log("Frontend parsed autocomplete data:", data);
+                if (data?.suggestions) {
+                    setPickupOptions(data.suggestions.map(s => ({
+                        label: s.placePrediction.text.text,
+                        placeId: s.placePrediction.placeId
                     })));
+                } else {
+                    setPickupOptions([]);
                 }
             } catch (e) {
                 setPickupOptions([]);
@@ -96,7 +97,22 @@ export default function BookingPage() {
         return () => clearTimeout(timeout);
     }, [pickupAddress]);
 
-    // ✅ DROPOFF ADDRESS AUTOCOMPLETE (Length check, letters regex, & POI Geo-biasing)
+    const handleSelectPickup = async (selectedOption) => {
+        if (!selectedOption || !selectedOption.placeId) return;
+        setPickupAddress(selectedOption.label);
+        
+        try {
+            const res = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/maps/details?placeId=${selectedOption.placeId}`);
+            const data = await res.json();
+            if (data?.location) {
+                setPickupCoords({ lat: data.location.latitude, lon: data.location.longitude });
+            }
+        } catch (e) {
+            console.error("Failed to fetch pickup coordinates", e);
+        }
+    };
+
+    // --- DROPOFF AUTOCOMPLETE & GEOCODING ---
     useEffect(() => {
         const query = dropoffAddress ? dropoffAddress.trim() : '';
         if (query.length < 3 || !/[a-zA-ZÀ-ÿ]/.test(query)) {
@@ -107,17 +123,15 @@ export default function BookingPage() {
         const timeout = setTimeout(async () => {
             setIsFetchingDropoff(true);
             try {
-                const url = `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(query)}&lat=48.5734&lon=7.7521&limit=5`;
-                const res = await fetch(url);
-                if (!res.ok) { setDropoffOptions([]); return; }
-
+                const res = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/maps/autocomplete?query=${encodeURIComponent(query)}`);
                 const data = await res.json();
-                if (data?.features) {
-                    setDropoffOptions(data.features.map(f => ({
-                        label: f.properties.label,
-                        lat: f.geometry.coordinates[1],
-                        lon: f.geometry.coordinates[0]
+                if (data?.suggestions) {
+                    setDropoffOptions(data.suggestions.map(s => ({
+                        label: s.placePrediction.text.text,
+                        placeId: s.placePrediction.placeId
                     })));
+                } else {
+                    setDropoffOptions([]);
                 }
             } catch (e) {
                 setDropoffOptions([]);
@@ -128,6 +142,21 @@ export default function BookingPage() {
 
         return () => clearTimeout(timeout);
     }, [dropoffAddress]);
+
+    const handleSelectDropoff = async (selectedOption) => {
+        if (!selectedOption || !selectedOption.placeId) return;
+        setDropoffAddress(selectedOption.label);
+        
+        try {
+            const res = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/maps/details?placeId=${selectedOption.placeId}`);
+            const data = await res.json();
+            if (data?.location) {
+                setDropoffCoords({ lat: data.location.latitude, lon: data.location.longitude });
+            }
+        } catch (e) {
+            console.error("Failed to fetch dropoff coordinates", e);
+        }
+    };
 
     // Fetch real driving distance whenever pickup or dropoff coordinates change
     useEffect(() => {
@@ -248,41 +277,73 @@ export default function BookingPage() {
                     
                     {/* Pickup Autocomplete */}
                     <Autocomplete
-                        freeSolo
                         options={pickupOptions}
                         getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
                         value={pickupAddress}
                         onChange={(event, newValue) => {
                             if (typeof newValue === 'object' && newValue !== null) {
-                                setPickupAddress(newValue.label);
-                                setPickupCoords({ lat: newValue.lat, lon: newValue.lon });
+                                handleSelectPickup(newValue);
                             } else {
                                 setPickupAddress(newValue || '');
                             }
                         }}
-                        onInputChange={(event, newInputValue) => setPickupAddress(newInputValue)}
+                        onInputChange={(event, newInputValue, reason) => {
+                            if (reason === 'input') setPickupAddress(newInputValue);
+                        }}
+                        loading={isFetchingPickup}
                         renderInput={(params) => (
-                            <TextField {...params} label={t('pickupAddress')} required fullWidth margin="normal" placeholder="Ex: Gare Centrale, Strasbourg" />
+                            <TextField 
+                                {...params}
+                                label={t('pickupAddress')} 
+                                required 
+                                fullWidth 
+                                margin="normal"
+                                InputProps={{
+                                    ...params.InputProps,
+                                    endAdornment: (
+                                        <React.Fragment>
+                                            {isFetchingPickup ? <CircularProgress color="inherit" size={20} /> : null}
+                                            {params.InputProps?.endAdornment}
+                                        </React.Fragment>
+                                    ),
+                                }}
+                            />
                         )}
                     />
 
                     {/* Dropoff Autocomplete */}
                     <Autocomplete
-                        freeSolo
                         options={dropoffOptions}
                         getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
                         value={dropoffAddress}
                         onChange={(event, newValue) => {
                             if (typeof newValue === 'object' && newValue !== null) {
-                                setDropoffAddress(newValue.label);
-                                setDropoffCoords({ lat: newValue.lat, lon: newValue.lon });
+                                handleSelectDropoff(newValue);
                             } else {
                                 setDropoffAddress(newValue || '');
                             }
                         }}
-                        onInputChange={(event, newInputValue) => setDropoffAddress(newInputValue)}
+                        onInputChange={(event, newInputValue, reason) => {
+                            if (reason === 'input') setDropoffAddress(newInputValue);
+                        }}
+                        loading={isFetchingDropoff}
                         renderInput={(params) => (
-                            <TextField {...params} label={t('dropoffAddress')} required fullWidth margin="normal" placeholder="Ex: Aeroport de Strasbourg" />
+                            <TextField 
+                                {...params}
+                                label={t('dropoffAddress')} 
+                                required 
+                                fullWidth 
+                                margin="normal"
+                                InputProps={{
+                                    ...params.InputProps,
+                                    endAdornment: (
+                                        <React.Fragment>
+                                            {isFetchingDropoff ? <CircularProgress color="inherit" size={20} /> : null}
+                                            {params.InputProps?.endAdornment}
+                                        </React.Fragment>
+                                    ),
+                                }}
+                            />
                         )}
                     />
 
