@@ -1,60 +1,93 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Container, Paper, Typography, TextField, Button, Box, CircularProgress, ToggleButton, ToggleButtonGroup, Card, Autocomplete, Grid, Chip } from '@mui/material';
+import React, { useState, useEffect } from 'react';
+import { Container, Paper, Typography, TextField, Button, Box, CircularProgress, ToggleButton, ToggleButtonGroup, Card, CardContent, Autocomplete, Stepper, Step, StepLabel, Divider } from '@mui/material';
+import Grid from '@mui/material/Grid';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-hot-toast';
-import DatePicker from "react-datepicker";
-import "react-datepicker/dist/react-datepicker.css";
+import PickupTimePicker from './PickupTimePicker';
+import {
+    createInitialPickup,
+    formatPickupSummary,
+    validatePickup,
+    resolvePickupDate,
+    pickupErrorMessage,
+    toLocalWallClockIso,
+    // toInstantIso,   // use this one instead if your backend field is an Instant / OffsetDateTime
+} from '../utils/pickupTime';
 import LocalTaxiIcon from '@mui/icons-material/LocalTaxi';
 import LocationOnIcon from '@mui/icons-material/LocationOn';
+import PersonIcon from '@mui/icons-material/Person';
+import DirectionsCarIcon from '@mui/icons-material/DirectionsCar';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+
+// Pickup time rules. minLeadMinutes: earliest bookable time = now + this (0 = any future slot).
+const PICKUP_OPTS = { minLeadMinutes: 0, maxAdvanceDays: 365, minuteStep: 5 };
 
 export default function BookingPage() {
-    const { t } = useTranslation(); // ✅ HOOKED UP TRANSLATIONS
+    const { t, i18n } = useTranslation();
     const { companySlug } = useParams();
+    const formatEuro = (amount) => new Intl.NumberFormat(i18n.language, { style: 'currency', currency: 'EUR' }).format(amount);
     const navigate = useNavigate();
 
+    const [activeStep, setActiveStep] = useState(0); // 0: Route, 1: Vehicle, 2: Passenger Details
     const [company, setCompany] = useState(null);
     const [services, setServices] = useState([]);
+    const [popularDestinations, setPopularDestinations] = useState([]);
     const [selectedService, setSelectedService] = useState(null);
     const [isLoading, setIsLoading] = useState(true);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
-    // Form State
-    const [customerDetails, setCustomerDetails] = useState({ name: '', email: '', phone: '' });
+    // Form States
     const [pickupAddress, setPickupAddress] = useState('');
     const [pickupCoords, setPickupCoords] = useState({ lat: 48.5734, lon: 7.7521 });
+    const [pickupOptions, setPickupOptions] = useState([]);
+    const [isFetchingPickup, setIsFetchingPickup] = useState(false);
+
     const [dropoffAddress, setDropoffAddress] = useState('');
     const [dropoffCoords, setDropoffCoords] = useState({ lat: 48.5846, lon: 7.7507 });
-    
-    // Address Autocomplete Options
-    const [pickupOptions, setPickupOptions] = useState([]);
     const [dropoffOptions, setDropoffOptions] = useState([]);
-    const [isFetchingPickup, setIsFetchingPickup] = useState(false);
     const [isFetchingDropoff, setIsFetchingDropoff] = useState(false);
 
     const [bookingType, setBookingType] = useState('asap');
     const [scheduledTime, setScheduledTime] = useState(null);
+    const [customerDetails, setCustomerDetails] = useState({ name: '', email: '', phone: '', notes: '' });
 
-    const estimatedDistanceKm = 5.2; // Mock distance for MVP calculation
+    const [calculatedDistanceKm, setCalculatedDistanceKm] = useState(5.2);
 
-    const [calculatedDistance, setCalculatedDistance] = useState(5.2);
-    const [popularDestinations, setPopularDestinations] = useState([]);
+    // Pickup date/time: { date, asap, hour, minute } (see pickupTime.js). Starts as "Aujourd'hui / Au plus tôt".
+    const [pickup, setPickup] = useState(() => createInitialPickup(new Date(), PICKUP_OPTS));
 
-    const pickupInputRef = useRef(null);
-    const dropoffInputRef = useRef(null);
+    // Always checks against a FRESH clock, so a time that was fine when chosen but has since passed
+    // (e.g. the page sat idle for an hour) is rejected.
+    const checkPickupTime = () => {
+        const result = validatePickup(pickup, new Date(), PICKUP_OPTS);
+        if (!result.valid) {
+            toast.error(pickupErrorMessage(t, result.code, PICKUP_OPTS));
+            return false;
+        }
+        return true;
+    };
 
+    // 1. Fetch Company, Services, and Popular Destinations on Load
     useEffect(() => {
-        const fetchFleetData = async () => {
+        const fetchData = async () => {
             try {
                 const compRes = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/public/companies/by-slug/${companySlug}`);
                 if (!compRes.ok) throw new Error("Company not found");
                 const compData = await compRes.json();
                 setCompany(compData);
 
-                const servRes = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/services/company/${compData.id}`);
+                const [servRes, destRes] = await Promise.all([
+                    fetch(`${import.meta.env.VITE_API_BASE_URL}/api/services/company/${compData.id}`),
+                    fetch(`${import.meta.env.VITE_API_BASE_URL}/api/public/companies/${compData.id}/destinations`)
+                ]);
+
                 const servData = await servRes.json();
                 setServices(servData);
                 if (servData.length > 0) setSelectedService(servData[0]);
+
+                if (destRes.ok) setPopularDestinations(await destRes.json());
 
             } catch (err) {
                 toast.error(t('failedToLoad'));
@@ -62,162 +95,77 @@ export default function BookingPage() {
                 setIsLoading(false);
             }
         };
-        fetchFleetData();
+        fetchData();
     }, [companySlug, t]);
 
-    // --- PICKUP AUTOCOMPLETE & GEOCODING ---
+    // 2. Google Maps Autocomplete Proxy (Pickup)
     useEffect(() => {
         const query = pickupAddress ? pickupAddress.trim() : '';
-        if (query.length < 3 || !/[a-zA-ZÀ-ÿ]/.test(query)) {
-            setPickupOptions([]);
-            return;
-        }
-
-        const timeout = setTimeout(async () => {
+        if (query.length < 3 || !/[a-zA-ZÀ-ÿ]/.test(query)) { setPickupOptions([]); return; }
+        const timer = setTimeout(async () => {
             setIsFetchingPickup(true);
             try {
                 const res = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/maps/autocomplete?query=${encodeURIComponent(query)}`);
                 const data = await res.json();
-                console.log("Frontend parsed autocomplete data:", data);
                 if (data?.suggestions) {
-                    setPickupOptions(data.suggestions.map(s => ({
-                        label: s.placePrediction.text.text,
-                        placeId: s.placePrediction.placeId
-                    })));
-                } else {
-                    setPickupOptions([]);
+                    setPickupOptions(data.suggestions.map(s => ({ label: s.placePrediction.text.text, placeId: s.placePrediction.placeId })));
                 }
-            } catch (e) {
-                setPickupOptions([]);
-            } finally {
-                setIsFetchingPickup(false);
-            }
+            } catch (e) { setPickupOptions([]); } finally { setIsFetchingPickup(false); }
         }, 350);
-
-        return () => clearTimeout(timeout);
+        return () => clearTimeout(timer);
     }, [pickupAddress]);
 
-    const handleSelectPickup = async (selectedOption) => {
-        if (!selectedOption || !selectedOption.placeId) return;
-        setPickupAddress(selectedOption.label);
-        
-        try {
-            const res = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/maps/details?placeId=${selectedOption.placeId}`);
-            const data = await res.json();
-            if (data?.location) {
-                setPickupCoords({ lat: data.location.latitude, lon: data.location.longitude });
-            }
-        } catch (e) {
-            console.error("Failed to fetch pickup coordinates", e);
-        }
-    };
-
-    // --- DROPOFF AUTOCOMPLETE & GEOCODING ---
+    // 3. Google Maps Autocomplete Proxy (Dropoff)
     useEffect(() => {
         const query = dropoffAddress ? dropoffAddress.trim() : '';
-        if (query.length < 3 || !/[a-zA-ZÀ-ÿ]/.test(query)) {
-            setDropoffOptions([]);
-            return;
-        }
-
-        const timeout = setTimeout(async () => {
+        if (query.length < 3 || !/[a-zA-ZÀ-ÿ]/.test(query)) { setDropoffOptions([]); return; }
+        const timer = setTimeout(async () => {
             setIsFetchingDropoff(true);
             try {
                 const res = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/maps/autocomplete?query=${encodeURIComponent(query)}`);
                 const data = await res.json();
                 if (data?.suggestions) {
-                    setDropoffOptions(data.suggestions.map(s => ({
-                        label: s.placePrediction.text.text,
-                        placeId: s.placePrediction.placeId
-                    })));
-                } else {
-                    setDropoffOptions([]);
+                    setDropoffOptions(data.suggestions.map(s => ({ label: s.placePrediction.text.text, placeId: s.placePrediction.placeId })));
                 }
-            } catch (e) {
-                setDropoffOptions([]);
-            } finally {
-                setIsFetchingDropoff(false);
-            }
+            } catch (e) { setDropoffOptions([]); } finally { setIsFetchingDropoff(false); }
         }, 350);
-
-        return () => clearTimeout(timeout);
+        return () => clearTimeout(timer);
     }, [dropoffAddress]);
 
-    const handleSelectDropoff = async (selectedOption) => {
-        if (!selectedOption || !selectedOption.placeId) return;
-        setDropoffAddress(selectedOption.label);
-        
+    const handleSelectPlace = async (placeId, setCoords) => {
         try {
-            const res = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/maps/details?placeId=${selectedOption.placeId}`);
+            const res = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/maps/details?placeId=${placeId}`);
             const data = await res.json();
             if (data?.location) {
-                setDropoffCoords({ lat: data.location.latitude, lon: data.location.longitude });
+                setCoords({ lat: data.location.latitude, lon: data.location.longitude });
             }
-        } catch (e) {
-            console.error("Failed to fetch dropoff coordinates", e);
-        }
-    };
-
-    // Fetch real driving distance whenever pickup or dropoff coordinates change
-    useEffect(() => {
-        const fetchDistance = async () => {
-            if (!pickupCoords || !dropoffCoords) return;
-            try {
-                // Free public OSRM routing endpoint
-                const url = `https://router.project-osrm.org/route/v1/driving/${pickupCoords.lon},${pickupCoords.lat};${dropoffCoords.lon},${dropoffCoords.lat}?overview=false`;
-                const res = await fetch(url);
-                const data = await res.json();
-                if (data.routes && data.routes.length > 0) {
-                    const distanceMeters = data.routes[0].distance; // distance in meters
-                    const distanceKm = distanceMeters / 1000;
-                    setCalculatedDistance(Math.round(distanceMeters / 1000));
-                }
-            } catch (e) {
-                console.error("Routing calculation failed, using fallback", e);
-            }
-        };
-        fetchDistance();
-    }, [pickupCoords, dropoffCoords]);
-
-    useEffect(() => {
-        if (company && company.id) {
-            fetch(`${import.meta.env.VITE_API_BASE_URL}/api/public/companies/${company.id}/destinations`)
-                .then(res => res.json())
-                .then(data => setPopularDestinations(data))
-                .catch(console.error);
-        }
-    }, [company]);
-
-    const handleInputChange = (e) => {
-        setCustomerDetails({ ...customerDetails, [e.target.name]: e.target.value });
+        } catch (e) { console.error(e); }
     };
 
     const calculateFare = (service) => {
         if (!service) return 0;
-        return service.baseFare + (calculatedDistance * service.pricePerKm);
+        return service.baseFare + (calculatedDistanceKm * service.pricePerKm);
     };
-
-    const getMinAllowedDate = () => new Date(new Date().getTime() + 15 * 60000);
 
     const handleBookRide = async (e) => {
         e.preventDefault();
-        if (!pickupAddress || !dropoffAddress) return toast.error(t('fillAddresses'));
-        if (!selectedService) return toast.error(t('selectVehicleError'));
-        if (bookingType === 'scheduled' && !scheduledTime) return toast.error(t('pickupTimeRequired'));
-
-        // Phone number validation check
         const phoneRegex = /^[0-9+\s()-]{8,20}$/;
         if (!phoneRegex.test(customerDetails.phone)) {
-            return toast.error("Please enter a valid phone number.");
+            return toast.error(t('bookingPage.invalidPhone', 'Veuillez saisir un numéro de téléphone valide.'));
+        }
+
+        // Re-check the ride time right now; if it has gone stale, send the customer back to the first step.
+        if (!checkPickupTime()) {
+            setActiveStep(0);
+            return;
         }
 
         setIsSubmitting(true);
         try {
-            let finalScheduledTime = null;
-            if (bookingType === 'scheduled' && scheduledTime) {
-                const offsetMs = scheduledTime.getTimezoneOffset() * 60 * 1000;
-                finalScheduledTime = new Date(scheduledTime.getTime() - offsetMs).toISOString();
-            }
+            // null = "Au plus tôt". Otherwise the same format your backend already receives
+            // (the customer's local time written with a trailing Z).
+            const pickupDate = resolvePickupDate(pickup);
+            const finalScheduledTime = pickupDate ? toLocalWallClockIso(pickupDate) : null;
 
             const payload = {
                 companyId: company.id,
@@ -225,13 +173,13 @@ export default function BookingPage() {
                 customerName: customerDetails.name,
                 customerEmail: customerDetails.email,
                 customerPhone: customerDetails.phone,
-                pickupAddress: typeof pickupAddress === 'string' ? pickupAddress : pickupAddress.label,
+                pickupAddress: pickupAddress,
                 pickupLat: pickupCoords.lat,
                 pickupLon: pickupCoords.lon,
-                dropoffAddress: typeof dropoffAddress === 'string' ? dropoffAddress : dropoffAddress.label,
+                dropoffAddress: dropoffAddress,
                 dropoffLat: dropoffCoords.lat,
                 dropoffLon: dropoffCoords.lon,
-                estimatedDistanceKm: calculatedDistance,
+                estimatedDistanceKm: calculatedDistanceKm,
                 scheduledPickupTime: finalScheduledTime
             };
 
@@ -241,14 +189,14 @@ export default function BookingPage() {
                 body: JSON.stringify(payload)
             });
 
-            if (!res.ok) throw new Error("Failed to book ride.");
+            if (!res.ok) throw new Error(`Booking request failed (HTTP ${res.status})`);
             const booking = await res.json();
 
             toast.success(t('rideBookedSuccess'));
             navigate(`/track-ride/${booking.id}`);
-
         } catch (err) {
-            toast.error(err.message);
+            console.error(err);
+            toast.error(t('bookingPage.bookFailed', 'La réservation a échoué. Veuillez réessayer.'));
         } finally {
             setIsSubmitting(false);
         }
@@ -256,235 +204,234 @@ export default function BookingPage() {
 
     if (isLoading) return <Box sx={{ display: 'flex', justifyContent: 'center', mt: 10 }}><CircularProgress /></Box>;
 
+    const steps = [t('stepRoute'), t('stepVehicle'), t('stepDetails')];
+
     return (
         <Container maxWidth="sm" sx={{ mt: 4, mb: 10 }}>
-            <Paper elevation={4} sx={{ p: { xs: 3, md: 4 }, borderRadius: 3 }}>
+            <Paper elevation={4} sx={{ p: { xs: 3, md: 5 }, borderRadius: 4 }}>
+                
+                {/* Header & Stepper */}
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 3 }}>
                     <LocalTaxiIcon color="primary" fontSize="large" />
-                    <Typography variant="h4" fontWeight="bold">{t('bookATaxi')}</Typography>
+                    <Typography variant="h5" fontWeight="bold">{company?.name || t('bookATaxi')}</Typography>
                 </Box>
 
-                <Box component="form" onSubmit={handleBookRide}>
-                    <Typography variant="h6" gutterBottom>{t('passengerDetails')}</Typography>
-                    <TextField label={t('fullName')} name="name" value={customerDetails.name} onChange={handleInputChange} required fullWidth margin="normal" />
-                    <TextField label={t('email')} name="email" type="email" value={customerDetails.email} onChange={handleInputChange} required fullWidth margin="normal" />
-                    <TextField 
-                        label={t('phoneNumber')} name="phone" type="tel" value={customerDetails.phone} onChange={handleInputChange} 
-                        required fullWidth margin="normal" placeholder="06 12 34 56 78" 
-                    />
+                <Stepper activeStep={activeStep} alternativeLabel sx={{ mb: 4 }}>
+                    {steps.map((label) => (
+                        <Step key={label}><StepLabel>{label}</StepLabel></Step>
+                    ))}
+                </Stepper>
 
-                    <Typography variant="h6" sx={{ mt: 3, mb: 1 }}>{t('route')}</Typography>
-                    
-                    {/* Pickup Autocomplete */}
-                    <Autocomplete
-                        options={pickupOptions}
-                        getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
-                        value={pickupAddress}
-                        onChange={(event, newValue) => {
-                            if (typeof newValue === 'object' && newValue !== null) {
-                                handleSelectPickup(newValue);
-                            } else {
-                                setPickupAddress(newValue || '');
-                            }
-                        }}
-                        onInputChange={(event, newInputValue, reason) => {
-                            if (reason === 'input') setPickupAddress(newInputValue);
-                        }}
-                        loading={isFetchingPickup}
-                        renderInput={(params) => (
-                            <TextField 
-                                {...params}
-                                label={t('pickupAddress')} 
-                                required 
-                                fullWidth 
-                                margin="normal"
-                                InputProps={{
-                                    ...params.InputProps,
-                                    endAdornment: (
-                                        <React.Fragment>
-                                            {isFetchingPickup ? <CircularProgress color="inherit" size={20} /> : null}
-                                            {params.InputProps?.endAdornment}
-                                        </React.Fragment>
-                                    ),
-                                }}
-                            />
-                        )}
-                    />
+                {/* --- STEP 0: ROUTE & TIME --- */}
+                {activeStep === 0 && (
+                    <Box>
+                        <Typography variant="h6" gutterBottom>{t('route')}</Typography>
+                        
+                        {/* Pickup */}
+                        <Autocomplete
+                            freeSolo
+                            options={pickupOptions}
+                            getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
+                            value={pickupAddress}
+                            onChange={(event, newValue) => {
+                                if (typeof newValue === 'object' && newValue !== null) {
+                                    setPickupAddress(newValue.label);
+                                    handleSelectPlace(newValue.placeId, setPickupCoords);
+                                } else {
+                                    setPickupAddress(newValue || '');
+                                }
+                            }}
+                            onInputChange={(event, newInputValue, reason) => {
+                                if (reason === 'input') {
+                                    setPickupAddress(newInputValue);
+                                }
+                            }}
+                            loading={isFetchingPickup}
+                            loadingText={t('bookingPage.loading', 'Chargement…')}
+                            renderInput={(params) => (
+                                <TextField 
+                                    {...params}
+                                    label={t('pickupAddress')} 
+                                    required 
+                                    fullWidth 
+                                    margin="normal"
+                                    InputProps={{
+                                        ...params.InputProps,
+                                        endAdornment: (
+                                            <React.Fragment>
+                                                {isFetchingPickup ? <CircularProgress color="inherit" size={20} /> : null}
+                                                {params.InputProps?.endAdornment}
+                                            </React.Fragment>
+                                        ),
+                                    }}
+                                />
+                            )}
+                        />
 
-                    {/* Dropoff Autocomplete */}
-                    <Autocomplete
-                        options={dropoffOptions}
-                        getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
-                        value={dropoffAddress}
-                        onChange={(event, newValue) => {
-                            if (typeof newValue === 'object' && newValue !== null) {
-                                handleSelectDropoff(newValue);
-                            } else {
-                                setDropoffAddress(newValue || '');
-                            }
-                        }}
-                        onInputChange={(event, newInputValue, reason) => {
-                            if (reason === 'input') setDropoffAddress(newInputValue);
-                        }}
-                        loading={isFetchingDropoff}
-                        renderInput={(params) => (
-                            <TextField 
-                                {...params}
-                                label={t('dropoffAddress')} 
-                                required 
-                                fullWidth 
-                                margin="normal"
-                                InputProps={{
-                                    ...params.InputProps,
-                                    endAdornment: (
-                                        <React.Fragment>
-                                            {isFetchingDropoff ? <CircularProgress color="inherit" size={20} /> : null}
-                                            {params.InputProps?.endAdornment}
-                                        </React.Fragment>
-                                    ),
-                                }}
-                            />
-                        )}
-                    />
+                        {/* Dropoff */}
+                        <Autocomplete
+                            freeSolo
+                            options={dropoffOptions}
+                            getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
+                            value={dropoffAddress}
+                            onChange={(event, newValue) => {
+                                if (typeof newValue === 'object' && newValue !== null) {
+                                    setDropoffAddress(newValue.label);
+                                    handleSelectPlace(newValue.placeId, setDropoffCoords);
+                                } else {
+                                    setDropoffAddress(newValue || '');
+                                }
+                            }}
+                            onInputChange={(event, newInputValue, reason) => {
+                                if (reason === 'input') {
+                                    setDropoffAddress(newInputValue);
+                                }
+                            }}
+                            loading={isFetchingDropoff}
+                            loadingText={t('bookingPage.loading', 'Chargement…')}
+                            renderInput={(params) => (
+                                <TextField 
+                                    {...params}
+                                    label={t('dropoffAddress')} 
+                                    required 
+                                    fullWidth 
+                                    margin="normal"
+                                    InputProps={{
+                                        ...params.InputProps,
+                                        endAdornment: (
+                                            <React.Fragment>
+                                                {isFetchingDropoff ? <CircularProgress color="inherit" size={20} /> : null}
+                                                {params.InputProps?.endAdornment}
+                                            </React.Fragment>
+                                        ),
+                                    }}
+                                />
+                            )}
+                        />
 
-                    {/* SCROLLABLE THUMBNAIL DESTINATIONS CAROUSEL */}
-                    {popularDestinations.length > 0 && (
-                        <Box sx={{ mb: 3 }}>
-                            <Typography variant="subtitle2" gutterBottom color="text.secondary" fontWeight="bold">
-                                ⚡ {t('popularDestinations')}
-                            </Typography>
-                            
-                            <Box sx={{ 
-                                display: 'flex', 
-                                gap: 2, 
-                                overflowX: 'auto', 
-                                pb: 1.5, 
-                                pt: 0.5,
-                                '&::-webkit-scrollbar': { height: '6px' },
-                                '&::-webkit-scrollbar-thumb': { backgroundColor: 'rgba(0,0,0,0.1)', borderRadius: '3px' } 
-                            }}>
-                                {popularDestinations.map((dest) => {
-                                    const isSelected = dropoffAddress === dest.address;
-                                    return (
+                        {/* Thumbnail Carousel for Popular Destinations */}
+                        {popularDestinations.length > 0 && (
+                            <Box sx={{ my: 3 }}>
+                                <Typography variant="caption" color="text.secondary" fontWeight="bold">⚡ {t('popularDestinations')}</Typography>
+                                <Box sx={{ display: 'flex', gap: 1.5, overflowX: 'auto', pb: 1, pt: 0.5, '&::-webkit-scrollbar': { height: '4px' } }}>
+                                    {popularDestinations.map(dest => (
                                         <Box 
                                             key={dest.id}
                                             onClick={() => {
                                                 setDropoffAddress(dest.address);
                                                 setDropoffCoords({ lat: dest.lat, lon: dest.lon });
-                                                toast.success(`Destination: ${dest.name}`);
+                                                toast.success(t('bookingPage.destinationSelected', 'Destination : {{name}}', { name: dest.name }));
                                             }}
-                                            sx={{ 
-                                                minWidth: '130px',
-                                                maxWidth: '130px',
-                                                height: '110px',
-                                                borderRadius: 3,
-                                                overflow: 'hidden',
-                                                position: 'relative',
-                                                cursor: 'pointer',
-                                                flexShrink: 0,
-                                                boxShadow: isSelected ? '0 0 0 3px #1976d2' : '0 4px 12px rgba(0,0,0,0.08)',
-                                                transition: 'all 0.2s ease-in-out',
-                                                '&:hover': { transform: 'translateY(-3px)', boxShadow: '0 6px 16px rgba(0,0,0,0.15)' }
-                                            }}
+                                            sx={{ minWidth: '110px', height: '90px', borderRadius: 2, overflow: 'hidden', position: 'relative', cursor: 'pointer', flexShrink: 0, boxShadow: 1 }}
                                         >
-                                            {/* Background Image with Fallback */}
-                                            <Box 
-                                                component="img" 
-                                                src={dest.imageUrl || "https://images.unsplash.com/photo-1519501025264-65ba15a82390?w=400&q=80"} 
-                                                alt={dest.name} 
-                                                sx={{ width: '100%', height: '100%', objectFit: 'cover' }} 
-                                            />
-                                            
-                                            {/* Dark Gradient Overlay for Text Readability */}
-                                            <Box sx={{ 
-                                                position: 'absolute', inset: 0, 
-                                                background: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.2) 60%, transparent 100%)',
-                                                display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', p: 1.5
-                                            }}>
-                                                <Typography variant="caption" sx={{ color: 'white', fontWeight: 'bold', lineHeight: 1.2, display: '-webkit-box', overflow: 'hidden', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2 }}>
-                                                    {dest.iconEmoji || '📍'} {dest.name}
-                                                </Typography>
+                                            <Box component="img" src={dest.imageUrl || "https://images.unsplash.com/photo-1519501025264-65ba15a82390?w=400&q=80"} alt={dest.name} sx={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                            <Box sx={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.8), transparent)', display: 'flex', alignItems: 'flex-end', p: 1 }}>
+                                                <Typography variant="caption" sx={{ color: 'white', fontWeight: 'bold', lineHeight: 1.1 }}>{dest.iconEmoji || '📍'} {dest.name}</Typography>
                                             </Box>
                                         </Box>
-                                    );
-                                })}
+                                    ))}
+                                </Box>
                             </Box>
+                        )}
+
+                        <Typography variant="h6" sx={{ mt: 3, mb: 1.5 }}>{t('pickupTime')}</Typography>
+
+                        <PickupTimePicker
+                            value={pickup}
+                            onChange={setPickup}
+                            minLeadMinutes={PICKUP_OPTS.minLeadMinutes}
+                            maxAdvanceDays={PICKUP_OPTS.maxAdvanceDays}
+                            minuteStep={PICKUP_OPTS.minuteStep}
+                        />
+
+                        {/* Step 0 Button */}
+                        <Button 
+                            variant="contained" size="large" fullWidth 
+                            disabled={!pickupAddress || !dropoffAddress}
+                            onClick={() => { if (checkPickupTime()) setActiveStep(1); }}
+                            endIcon={<ArrowForwardIcon />}
+                            sx={{ mt: 3, py: 1.5, fontWeight: 'bold' }}
+                        >
+                            {t('nextVehicle')}
+                        </Button>
+                    </Box>
+                )}
+
+                {/* --- STEP 1: VEHICLE SELECTION --- */}
+                {activeStep === 1 && (
+                    <Box>
+                        <Typography variant="h6" gutterBottom>{t('selectVehicle')}</Typography>
+                        <Grid container spacing={2} sx={{ mb: 4 }}>
+                            {services.map(service => {
+                                const isSelected = selectedService?.id === service.id;
+                                const fare = calculateFare(service);
+                                return (
+                                    <Grid item xs={12} key={service.id}>
+                                        <Card 
+                                            variant="outlined" onClick={() => setSelectedService(service)}
+                                            sx={{ cursor: 'pointer', p: 2.5, borderColor: isSelected ? 'primary.main' : 'divider', borderWidth: isSelected ? 2 : 1, bgcolor: isSelected ? 'action.selected' : 'background.paper', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                                        >
+                                            <Box>
+                                                <Typography variant="subtitle1" fontWeight="bold"><DirectionsCarIcon sx={{ verticalAlign: 'middle', mr: 1 }} />{service.name}</Typography>
+                                                <Typography variant="body2" color="text.secondary">{service.description}</Typography>
+                                            </Box>
+                                            {company?.showPricing && (
+                                                <Typography variant="h5" color="primary.main" fontWeight="bold">{formatEuro(fare)}</Typography>
+                                            )}
+                                        </Card>
+                                    </Grid>
+                                );
+                            })}
+                        </Grid>
+
+                        {/* Step 1 Buttons */}
+                        <Box sx={{ display: 'flex', gap: 2 }}>
+                            <Button variant="outlined" size="large" fullWidth onClick={() => setActiveStep(0)} startIcon={<ArrowBackIcon />} sx={{ py: 1.5 }}>{t('back')}</Button>
+                            <Button variant="contained" size="large" fullWidth disabled={!selectedService} onClick={() => setActiveStep(2)} endIcon={<ArrowForwardIcon />} sx={{ py: 1.5, fontWeight: 'bold' }}>{t('nextDetails')}</Button>
                         </Box>
-                    )}
+                    </Box>
+                )}
 
-                    <Typography variant="h6" sx={{ mt: 3, mb: 2 }}>{t('selectVehicle')}</Typography>
-                    <Grid container spacing={2}>
-                        {services.map(service => {
-                            const isSelected = selectedService?.id === service.id;
-                            const fare = calculateFare(service);
-                            return (
-                                <Grid item="true" xs={12} sm={6} key={service.id}>
-                                    <Card 
-                                        variant="outlined" onClick={() => setSelectedService(service)}
-                                        sx={{ cursor: 'pointer', p: 2, borderColor: isSelected ? 'primary.main' : 'divider', borderWidth: isSelected ? 2 : 1, bgcolor: isSelected ? 'action.selected' : 'background.paper' }}
-                                    >
-                                        <Typography variant="subtitle1" fontWeight="bold">{service.name}</Typography>
-                                        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{service.description}</Typography>
-                                        {company.showPricing && (
-                                            <Typography variant="h6" color="primary.main">€{fare.toFixed(2)}</Typography>
-                                        )}
-                                    </Card>
-                                </Grid>
-                            );
-                        })}
-                    </Grid>
+                {/* --- STEP 2: PASSENGER DETAILS & SUBMIT --- */}
+                {activeStep === 2 && (
+                    <Box component="form" onSubmit={handleBookRide}>
+                        <Typography variant="h6" gutterBottom>{t('passengerDetails')}</Typography>
+                        <TextField label={t('fullName')} name="name" value={customerDetails.name} onChange={(e) => setCustomerDetails({...customerDetails, name: e.target.value})} required fullWidth margin="normal" />
+                        <TextField label={t('email')} name="email" type="email" value={customerDetails.email} onChange={(e) => setCustomerDetails({...customerDetails, email: e.target.value})} required fullWidth margin="normal" />
+                        <TextField label={t('phoneNumber')} name="phone" type="tel" value={customerDetails.phone} onChange={(e) => setCustomerDetails({...customerDetails, phone: e.target.value})} required fullWidth margin="normal" placeholder="06 12 34 56 78" />
 
-                    <Typography variant="h6" sx={{ mt: 3, mb: 1 }}>{t('pickupTime')}</Typography>
-                    <ToggleButtonGroup
-                        value={bookingType}
-                        exclusive
-                        onChange={(e, val) => { 
-                            if (val) {
-                                setBookingType(val);
-                                if (val === 'scheduled' && !scheduledTime) {
-                                    setScheduledTime(new Date(new Date().getTime() + 15 * 60000)); // ✅ Initialize immediately!
-                                }
-                            } 
-                        }}
-                        fullWidth
-                        sx={{ mb: 2 }}
-                    >
-                        <ToggleButton value="asap">{t('asap')}</ToggleButton>
-                        <ToggleButton value="scheduled">{t('scheduled')}</ToggleButton>
-                    </ToggleButtonGroup>
-
-                    {bookingType === 'scheduled' && (
-                        <Box sx={{ mb: 3, '& .react-datepicker-wrapper': { width: '100%' } }}>
-                            <DatePicker
-                                selected={scheduledTime}
-                                onChange={(date) => setScheduledTime(date)}
-                                showTimeSelect
-                                timeFormat="HH:mm"
-                                timeIntervals={15}
-                                dateFormat="MMMM d, yyyy h:mm aa"
-                                placeholderText={t('scheduledPickupTime')}
-                                minDate={new Date()}
-                                minTime={
-                                    (!scheduledTime || new Date(scheduledTime).toDateString() === new Date().toDateString())
-                                        ? new Date(new Date().getTime() + 15 * 60000)
-                                        : new Date(new Date().setHours(0, 0, 0, 0))
-                                }
-                                maxTime={new Date(new Date().setHours(23, 45, 0, 0))}
-                                filterTime={(time) => {
-                                    if (!scheduledTime || new Date(scheduledTime).toDateString() === new Date().toDateString()) {
-                                        return new Date(time) > new Date();
-                                    }
-                                    return true;
-                                }}
-                                customInput={<TextField fullWidth label={t('scheduledPickupTime')} />}
-                            />
+                        <Box sx={{ my: 3, p: 2, bgcolor: '#fafafa', borderRadius: 2 }}>
+                            <Typography variant="subtitle2" fontWeight="bold" sx={{ mb: 1 }}>{t('bookingSummary.title', 'Récapitulatif')}</Typography>
+                            {[
+                                [t('bookingSummary.vehicle', 'Véhicule'), selectedService?.name],
+                                [t('bookingSummary.pickup', 'Départ'), pickupAddress],
+                                [t('bookingSummary.dropoff', 'Arrivée'), dropoffAddress],
+                                [t('bookingSummary.dateTime', 'Date et heure'), formatPickupSummary(pickup, i18n.language, t)],
+                                [t('bookingSummary.passenger', 'Passager'), [customerDetails.name, customerDetails.phone].filter(Boolean).join(' · ')],
+                            ].map(([label, value]) => (
+                                <Box key={label} sx={{ display: 'grid', gridTemplateColumns: '110px minmax(0, 1fr)', columnGap: 1.5, py: 0.5 }}>
+                                    <Typography variant="body2" color="text.secondary">{label}</Typography>
+                                    <Typography variant="body2" fontWeight={500} sx={{ overflowWrap: 'anywhere' }}>{value || '—'}</Typography>
+                                </Box>
+                            ))}
+                            {company?.showPricing && (
+                                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', mt: 1.5, pt: 1.5, borderTop: '1px solid', borderColor: 'divider' }}>
+                                    <Typography variant="subtitle1" fontWeight="bold">{t('bookingSummary.total', 'Total')}</Typography>
+                                    <Typography variant="h6" color="primary.main" fontWeight="bold">{formatEuro(calculateFare(selectedService))}</Typography>
+                                </Box>
+                            )}
                         </Box>
-                    )}
 
-                    <Button type="submit" variant="contained" color="primary" size="large" fullWidth disabled={isSubmitting} sx={{ mt: 3, py: 1.5, fontSize: '1.1rem', fontWeight: 'bold' }}>
-                        {isSubmitting ? <CircularProgress size={24} color="inherit" /> : (company.showPricing ? `${t('bookRide')} (€${calculateFare(selectedService).toFixed(2)})` : t('bookRide'))}
-                    </Button>
-                </Box>
+                        {/* Step 2 Buttons */}
+                        <Box sx={{ display: 'flex', gap: 2 }}>
+                            <Button variant="outlined" size="large" fullWidth onClick={() => setActiveStep(1)} startIcon={<ArrowBackIcon />} sx={{ py: 1.5 }}>{t('back')}</Button>
+                            <Button type="submit" variant="contained" color="success" size="large" fullWidth disabled={isSubmitting} sx={{ py: 1.5, fontWeight: 'bold' }}>
+                                {isSubmitting ? <CircularProgress size={24} color="inherit" /> : t('bookRide')}
+                            </Button>
+                        </Box>
+                    </Box>
+                )}
+
             </Paper>
         </Container>
     );

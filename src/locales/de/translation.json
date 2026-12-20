@@ -32,5 +32,44 @@
   "fillAddresses": "Bitte geben Sie Abhol- und Zieladresse an.",
   "selectVehicleError": "Bitte wählen Sie einen Fahrzeugtyp aus.",
   "popularDestinations": "Beliebte Reiseziele",
-  "bookAnotherRide": "Weitere Fahrt buchen"
+  "bookAnotherRide": "Weitere Fahrt buchen",
+  "stepRoute": "Route & Uhrzeit",
+  "stepVehicle": "Fahrzeugauswahl",
+  "stepDetails": "Fahrgastdaten",
+  "nextVehicle": "Weiter: Fahrzeug wählen",
+  "nextDetails": "Weiter: Details",
+  "back": "Zurück",
+  "pickupPicker": {
+    "today": "Heute",
+    "tomorrow": "Morgen",
+    "asap": "Frühestmöglich",
+    "dateLabel": "Datum",
+    "hourLabel": "Stunde",
+    "minuteLabel": "Minute",
+    "previousMonth": "Vorheriger Monat",
+    "nextMonth": "Nächster Monat",
+    "errors": {
+      "past": "Diese Uhrzeit ist bereits vorbei. Bitte wählen Sie eine spätere Zeit.",
+      "tooSoon": "Bitte wählen Sie eine Zeit, die mindestens {{minutes}} Minuten in der Zukunft liegt.",
+      "tooFar": "Dieses Datum liegt zu weit in der Zukunft. Bitte wählen Sie ein früheres Datum.",
+      "invalid": "Ungültige Uhrzeit. Bitte wählen Sie eine andere."
+    }
+  },
+  "bookingSummary": {
+    "title": "Zusammenfassung",
+    "vehicle": "Fahrzeug",
+    "pickup": "Abholort",
+    "dropoff": "Ziel",
+    "dateTime": "Datum und Uhrzeit",
+    "passenger": "Fahrgast",
+    "total": "Gesamtpreis",
+    "asap": "Heute, frühestmöglich",
+    "dateAtTime": "{{date}} um {{time}} Uhr"
+  },
+  "bookingPage": {
+    "invalidPhone": "Bitte geben Sie eine gültige Telefonnummer ein.",
+    "destinationSelected": "Ziel: {{name}}",
+    "bookFailed": "Die Buchung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    "loading": "Wird geladen…"
+  }
 }

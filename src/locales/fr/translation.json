@@ -32,5 +32,44 @@
   "fillAddresses": "Veuillez fournir les adresses de départ et d'arrivée.",
   "selectVehicleError": "Veuillez sélectionner un type de véhicule.",
   "popularDestinations": "Destinations Populaires",
-  "bookAnotherRide": "Réserver une autre course"
+  "bookAnotherRide": "Réserver une autre course",
+  "stepRoute": "Trajet & Horaire",
+  "stepVehicle": "Sélection du Véhicule",
+  "stepDetails": "Coordonnées",
+  "nextVehicle": "Suivant : Choisir un véhicule",
+  "nextDetails": "Suivant : Coordonnées",
+  "back": "Retour",
+  "pickupPicker": {
+    "today": "Aujourd'hui",
+    "tomorrow": "Demain",
+    "asap": "Au plus tôt",
+    "dateLabel": "Date",
+    "hourLabel": "Heure",
+    "minuteLabel": "Minute",
+    "previousMonth": "Mois précédent",
+    "nextMonth": "Mois suivant",
+    "errors": {
+      "past": "Cet horaire est déjà passé. Veuillez choisir une heure ultérieure.",
+      "tooSoon": "Veuillez choisir un horaire dans au moins {{minutes}} minutes.",
+      "tooFar": "Cette date est trop éloignée. Veuillez choisir une date plus proche.",
+      "invalid": "Horaire invalide. Veuillez en choisir un autre."
+    }
+  },
+  "bookingSummary": {
+    "title": "Récapitulatif",
+    "vehicle": "Véhicule",
+    "pickup": "Départ",
+    "dropoff": "Arrivée",
+    "dateTime": "Date et heure",
+    "passenger": "Passager",
+    "total": "Total",
+    "asap": "Aujourd'hui, au plus tôt",
+    "dateAtTime": "{{date}} à {{time}}"
+  },
+  "bookingPage": {
+    "invalidPhone": "Veuillez saisir un numéro de téléphone valide.",
+    "destinationSelected": "Destination : {{name}}",
+    "bookFailed": "La réservation a échoué. Veuillez réessayer.",
+    "loading": "Chargement…"
+  }
 }

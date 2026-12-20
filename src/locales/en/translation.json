@@ -32,5 +32,44 @@
   "fillAddresses": "Please provide both pickup and dropoff addresses.",
   "selectVehicleError": "Please select a vehicle type.",
   "popularDestinations": "Popular Destinations",
-  "bookAnotherRide": "Book Another Ride"
+  "bookAnotherRide": "Book Another Ride",
+  "stepRoute": "Route & Time",
+  "stepVehicle": "Vehicle Selection",
+  "stepDetails": "Passenger Details",
+  "nextVehicle": "Next: Select Vehicle",
+  "nextDetails": "Next: Details",
+  "back": "Back",
+  "pickupPicker": {
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "asap": "ASAP",
+    "dateLabel": "Date",
+    "hourLabel": "Hour",
+    "minuteLabel": "Minute",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "errors": {
+      "past": "This time has already passed. Please choose a later time.",
+      "tooSoon": "Please choose a time at least {{minutes}} minutes from now.",
+      "tooFar": "This date is too far ahead. Please choose an earlier date.",
+      "invalid": "Invalid time. Please choose another one."
+    }
+  },
+  "bookingSummary": {
+    "title": "Summary",
+    "vehicle": "Vehicle",
+    "pickup": "Pickup",
+    "dropoff": "Drop-off",
+    "dateTime": "Date and time",
+    "passenger": "Passenger",
+    "total": "Total",
+    "asap": "Today, as soon as possible",
+    "dateAtTime": "{{date}} at {{time}}"
+  },
+  "bookingPage": {
+    "invalidPhone": "Please enter a valid phone number.",
+    "destinationSelected": "Destination: {{name}}",
+    "bookFailed": "The booking failed. Please try again.",
+    "loading": "Loading…"
+  }
 }
