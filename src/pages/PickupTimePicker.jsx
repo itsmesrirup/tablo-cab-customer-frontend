@@ -36,7 +36,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const capitalize = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 // ---------- one grey box ----------
-function Field({ icon, children, onClick, open, error, ariaLabel }) {
+function Field({ icon, children, onClick, open, error, ariaLabel, compact }) {
     return (
         <ButtonBase
             onClick={onClick}
@@ -47,10 +47,10 @@ function Field({ icon, children, onClick, open, error, ariaLabel }) {
                 width: '100%',
                 minWidth: 0,
                 height: 56,
-                px: 2,
-                gap: 1.5,
-                justifyContent: 'flex-start',
-                textAlign: 'left',
+                px: compact ? { xs: 1, sm: 2 } : 2,
+                gap: compact ? { xs: 0, sm: 1.5 } : 1.5,
+                justifyContent: compact ? { xs: 'center', sm: 'flex-start' } : 'flex-start',
+                textAlign: compact ? { xs: 'center', sm: 'left' } : 'left',
                 borderRadius: '12px',
                 bgcolor: FIELD_BG,
                 color: INK,
@@ -63,7 +63,7 @@ function Field({ icon, children, onClick, open, error, ariaLabel }) {
                 '&.Mui-focusVisible': { borderColor: INK },
             }}
         >
-            {icon ? <Box sx={{ display: 'flex', flexShrink: 0 }}>{icon}</Box> : null}
+            {icon ? <Box sx={{ display: compact ? { xs: 'none', sm: 'flex' } : 'flex', flexShrink: 0 }}>{icon}</Box> : null}
             <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {children}
             </Box>
@@ -310,7 +310,7 @@ export default function PickupTimePicker({
                     alignItems: 'stretch',
                     gridTemplateColumns: value.asap
                         ? 'minmax(0, 1fr) minmax(0, 1fr)'
-                        : 'minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr)',
+                        : 'minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr)',
                 }}
             >
                 <Field
@@ -336,6 +336,7 @@ export default function PickupTimePicker({
                     <>
                         <Field
                             icon={<AccessTimeIcon fontSize="small" />}
+                            compact
                             onClick={openWith(setHourAnchor)}
                             open={Boolean(hourAnchor)}
                             error={invalid}
@@ -344,6 +345,7 @@ export default function PickupTimePicker({
                             {pad(value.hour)}
                         </Field>
                         <Field
+                            compact
                             onClick={openWith(setMinuteAnchor)}
                             open={Boolean(minuteAnchor)}
                             error={invalid}

@@ -5,6 +5,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'react-hot-toast';
 import PickupTimePicker from './PickupTimePicker';
+import PopularDestinations from './PopularDestinations';
 import {
     createInitialPickup,
     formatPickupSummary,
@@ -309,30 +310,16 @@ export default function BookingPage() {
                             )}
                         />
 
-                        {/* Thumbnail Carousel for Popular Destinations */}
-                        {popularDestinations.length > 0 && (
-                            <Box sx={{ my: 3 }}>
-                                <Typography variant="caption" color="text.secondary" fontWeight="bold">⚡ {t('popularDestinations')}</Typography>
-                                <Box sx={{ display: 'flex', gap: 1.5, overflowX: 'auto', pb: 1, pt: 0.5, '&::-webkit-scrollbar': { height: '4px' } }}>
-                                    {popularDestinations.map(dest => (
-                                        <Box 
-                                            key={dest.id}
-                                            onClick={() => {
-                                                setDropoffAddress(dest.address);
-                                                setDropoffCoords({ lat: dest.lat, lon: dest.lon });
-                                                toast.success(t('bookingPage.destinationSelected', 'Destination : {{name}}', { name: dest.name }));
-                                            }}
-                                            sx={{ minWidth: '110px', height: '90px', borderRadius: 2, overflow: 'hidden', position: 'relative', cursor: 'pointer', flexShrink: 0, boxShadow: 1 }}
-                                        >
-                                            <Box component="img" src={dest.imageUrl || "https://images.unsplash.com/photo-1519501025264-65ba15a82390?w=400&q=80"} alt={dest.name} sx={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                            <Box sx={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.8), transparent)', display: 'flex', alignItems: 'flex-end', p: 1 }}>
-                                                <Typography variant="caption" sx={{ color: 'white', fontWeight: 'bold', lineHeight: 1.1 }}>{dest.iconEmoji || '📍'} {dest.name}</Typography>
-                                            </Box>
-                                        </Box>
-                                    ))}
-                                </Box>
-                            </Box>
-                        )}
+                        <PopularDestinations
+                            title={t('popularDestinations')}
+                            destinations={popularDestinations}
+                            selectedAddress={dropoffAddress}
+                            onSelect={(dest) => {
+                                setDropoffAddress(dest.address);
+                                setDropoffCoords({ lat: dest.lat, lon: dest.lon });
+                                toast.success(t('bookingPage.destinationSelected', 'Destination : {{name}}', { name: dest.name }));
+                            }}
+                        />
 
                         <Typography variant="h6" sx={{ mt: 3, mb: 1.5 }}>{t('pickupTime')}</Typography>
 
